@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Mini Futebol 2 Jogadores</title>
+<style>
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    background: #1a1a2e;
+    font-family: Arial, sans-serif;
+    color: #fff;
+  }
+  canvas {
+    background: #2d8a4e;
+    border: 4px solid #fff;
+    border-radius: 8px;
+    box-shadow: 0 0 30px rgba(0,255,100,0.3);
+  }
+  .score {
+    font-size: 32px;
+    margin: 10px 0;
+    font-weight: bold;
+    letter-spacing: 4px;
+  }
+  .info {
+    font-size: 14px;
+    color: #aaa;
+    margin-top: 8px;
+  }
+  .red { color: #ff5555; }
+  .blue { color: #55aaff; }
+</style>
+</head>
+<body>
+
+<div class="score">
+  <span class="red">JOGADOR 1: <span id="score1">0</span></span>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <span class="blue">JOGADOR 2: <span id="score2">0</span></span>
+</div>
+
+<canvas id="game" width="800" height="500"></canvas>
+
+<div class="info">
+  <b class="red">Jogador 1:</b> W A S D &nbsp;&nbsp;|&nbsp;&nbsp;
+  <b class="blue">Jogador 2:</b> ↑ ← ↓ → &nbsp;&nbsp;|&nbsp;&nbsp;
+  <b>Espaço:</b> Reiniciar
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+
+// Configurações
+const PLAYER_SIZE = 30;
+const BALL_SIZE = 14;
+const GOAL_HEIGHT = 140;
+const GOAL_WIDTH = 20;
+const FRICTION = 0.985;
+const PLAYER_SPEED = 4.5;
+
+// Objetos
+const player1 = {
+  x: 80,
+  y: H/2 - PLAYER_SIZE/2,
+  w: PLAYER_SIZE,
+  h: PLAYER_SIZE,
+  vx: 0,
+  vy: 0,
+  color: "#ff5555",
+  speed: PLAYER_SPEED
+};
+
+const player2 = {
+  x: W - 80 - PLAYER_SIZE,
+  y: H/2 - PLAYER_SIZE/2,
+  w: PLAYER_SIZE,
+  h: PLAYER_SIZE,
+  vx: 0,
+  vy: 0,
+  color: "#55aaff",
+  speed: PLAYER_SPEED
+};
+
+const ball = {
+  x: W/2,
+  y: H/2,
+  vx: 0,
+  vy: 0,
+  r: BALL_SIZE/2,
+  color: "#fff"
+};
+
+let score1 = 0;
+let score2 = 0;
+
+// Estado das teclas
+const keys = {};
+
+document.addEventListener("keydown", e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === " ") resetBall();
+  if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key)) e.preventDefault();
+});
+document.addEventListener("keyup", e => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+function resetBall() {
+  ball.x = W/2;
+  ball.y = H/2;
+  ball.vx = 0;
+  ball.vy = 0;
+  player1.x = 80;
+  player1.y = H/2 - PLAYER_SIZE/2;
+  player2.x = W - 80 - PLAYER_SIZE;
+  player2.y = H/2 - PLAYER_SIZE/2;
+}
+
+// Física de colisão retângulo-círculo
+function collideRectCircle(rect, circle) {
+  const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.h));
+  const dx = circle.x - closestX;
+  const dy = circle.y - closestY;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  return dist < circle.r;
+}
+
+function resolveRectBall(rect, ball, isPlayer1) {
+  if (!collideRectCircle(rect, ball)) return;
+
+  // Posição relativa
+  const rectCenterX = rect.x + rect.w/2;
+  const rectCenterY = rect.y + rect.h/2;
+  const dx = ball.x - rectCenterX;
+  const dy = ball.y - rectCenterY;
+  const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+
+  // Normalizar e empurrar bola pra fora
+  const overlap = ball.r + PLAYER_SIZE/2 - dist;
+  ball.x += (dx / dist) * overlap;
+  ball.y += (dy / dist) * overlap;
+
+  // Impulso baseado na velocidade do jogador + direção
+  const power = 8;
+  ball.vx = (dx / dist) * power + rect.vx * 0.8;
+  ball.vy = (dy / dist) * power + rect.vy * 0.8;
+
+  // Limitar velocidade máxima
+  const maxSpeed = 14;
+  const speed = Math.sqrt(ball.vx*ball.vx + ball.vy*ball.vy);
+  if (speed > maxSpeed) {
+    ball.vx = (ball.vx / speed) * maxSpeed;
+    ball.vy = (ball.vy / speed) * maxSpeed;
+  }
+}
+
+function updatePlayer(player, keyset) {
+  let dx = 0, dy = 0;
+  if (keys[keyset.up]) dy -= 1;
+  if (keys[keyset.down]) dy += 1;
+  if (keys[keyset.left]) dx -= 1;
+  if (keys[keyset.right]) dx += 1;
+
+  // Normalizar diagonal
+  if (dx !== 0 && dy !== 0) {
+    dx *= 0.7071;
+    dy *= 0.7071;
+  }
+
+  player.vx = dx * player.speed;
+  player.vy = dy * player.speed;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Limites do campo
+  if (player.x < 0) player.x = 0;
+  if (player.x + player.w > W) player.x = W - player.w;
+  if (player.y < 0) player.y = 0;
+  if (player.y + player.h > H) player.y = H - player.h;
+
+  // Não deixar atravessar a trave
+  const goalTop = H/2 - GOAL_HEIGHT/2;
+  const goalBottom = H/2 + GOAL_HEIGHT/2;
+  const inGoalY = player.y + player.h/2 > goalTop && player.y + player.h/2 < goalBottom;
+
+  // Se estiver na área do gol, bloquear na linha
+  if (inGoalY) {
+    if (player.x < GOAL_WIDTH) player.x = GOAL_WIDTH;
+    if (player.x + player.w > W - GOAL_WIDTH) player.x = W - GOAL_WIDTH - player.w;
+  }
+}
+
+function updateBall() {
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+  ball.vx *= FRICTION;
+  ball.vy *= FRICTION;
+
+  if (Math.abs(ball.vx) < 0.05) ball.vx = 0;
+  if (Math.abs(ball.vy) < 0.05) ball.vy = 0;
+
+  const goalTop = H/2 - GOAL_HEIGHT/2;
+  const goalBottom = H/2 + GOAL_HEIGHT/2;
+
+  // Colisão com topo/base
+  if (ball.y - ball.r < 0) {
+    ball.y = ball.r;
+    ball.vy = -ball.vy * 0.8;
+  }
+  if (ball.y + ball.r > H) {
+    ball.y = H - ball.r;
+    ball.vy = -ball.vy * 0.8;
+  }
+
+  // Colisão com laterais (exceto abertura do gol)
+  if (ball.x - ball.r < 0) {
+    if (ball.y > goalTop && ball.y < goalBottom) {
+      // GOL para jogador 2
+      score2++;
+      document.getElementById("score2").textContent = score2;
+      resetBall();
+      return;
+    } else {
+      ball.x = ball.r;
+      ball.vx = -ball.vx * 0.8;
+    }
+  }
+
+  if (ball.x + ball.r > W) {
+    if (ball.y > goalTop && ball.y < goalBottom) {
+      // GOL para jogador 1
+      score1++;
+      document.getElementById("score1").textContent = score1;
+      resetBall();
+      return;
+    } else {
+      ball.x = W - ball.r;
+      ball.vx = -ball.vx * 0.8;
+    }
+  }
+
+  // Colisão com jogadores
+  resolveRectBall(player1, ball, true);
+  resolveRectBall(player2, ball, false);
+}
+
+function draw() {
+  // Fundo campo
+  ctx.fillStyle = "#2d8a4e";
+  ctx.fillRect(0, 0, W, H);
+
+  // Linhas do campo
+  ctx.strokeStyle = "rgba(255,255,255,0.5)";
+  ctx.lineWidth = 2;
+
+  // Linha do meio
+  ctx.beginPath();
+  ctx.moveTo(W/2, 0);
+  ctx.lineTo(W/2, H);
+  ctx.stroke();
+
+  // Círculo central
+  ctx.beginPath();
+  ctx.arc(W/2, H/2, 60, 0, Math.PI*2);
+  ctx.stroke();
+
+  // Ponto central
+  ctx.beginPath();
+  ctx.arc(W/2, H/2, 4, 0, Math.PI*2);
+  ctx.fillStyle = "rgba(255,255,255,0.6)";
+  ctx.fill();
+
+  // Áreas
+  ctx.strokeRect(0, H/2 - 100, 80, 200);
+  ctx.strokeRect(W - 80, H/2 - 100, 80, 200);
+
+  // Gols
+  const goalTop = H/2 - GOAL_HEIGHT/2;
+
+  ctx.fillStyle = "rgba(255,255,255,0.15)";
+  ctx.fillRect(0, goalTop, GOAL_WIDTH, GOAL_HEIGHT);
+  ctx.fillRect(W - GOAL_WIDTH, goalTop, GOAL_WIDTH, GOAL_HEIGHT);
+
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, goalTop, GOAL_WIDTH, GOAL_HEIGHT);
+  ctx.strokeRect(W - GOAL_WIDTH, goalTop, GOAL_WIDTH, GOAL_HEIGHT);
+
+  // Jogadores
+  ctx.fillStyle = player1.color;
+  ctx.fillRect(player1.x, player1.y, player1.w, player1.h);
+  ctx.strokeStyle = "#000";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(player1.x, player1.y, player1.w, player1.h);
+
+  ctx.fillStyle = player2.color;
+  ctx.fillRect(player2.x, player2.y, player2.w, player2.h);
+  ctx.strokeStyle = "#000";
+  ctx.strokeRect(player2.x, player2.y, player2.w, player2.h);
+
+  // Bola
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+  ctx.fillStyle = ball.color;
+  ctx.fill();
+  ctx.strokeStyle = "#000";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Detalhe da bola
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r * 0.5, 0, Math.PI*2);
+  ctx.strokeStyle = "#333";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function loop() {
+  updatePlayer(player1, {up:"w", down:"s", left:"a", right:"d"});
+  updatePlayer(player2, {up:"arrowup", down:"arrowdown", left:"arrowleft", right:"arrowright"});
+  updateBall();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
